@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>News App — Polling, Drawer, Likes & Comments (Structured)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Firebase SDKs (v8 for widest compatibility) -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+  <style>
+    :root{ --blue:#007bff; --green:#28a745; --red:#dc3545; }
+    *{box-sizing:border-box}
+    body{ font-family:Arial, sans-serif; background:linear-gradient(135deg,#a1c4fd 0%,#c2e9fb 50%,#fbc2eb 100%); margin:0; padding:0; overflow-x:hidden; min-height:100vh; background-attachment:fixed; }
+    h1{ text-align:center; margin:20px 0; }
+    input,button,select{ padding:10px; } button{ cursor:pointer; border:none; border-radius:6px; }
+
+    #loginContainer,#signupContainer{ max-width:350px; margin:50px auto; padding:20px; background:#fff; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.12); }
+    #loginContainer input,#signupContainer input{ width:100%; margin:8px 0; }
+    #loginContainer button,#signupContainer button{ width:100%; margin:8px 0; background:var(--blue); color:#fff; }
+    #loginContainer button.secondary,#signupContainer button.secondary{ background:#6c757d; }
+
+    #newsSection,#pollingSection{ max-width:900px; margin:20px auto; background:#fff; padding:20px; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.12); position:relative; }
+    .topbar{ display:flex; align-items:center; gap:10px; justify-content:center; }
+    .topbar select{ max-width:240px; }
+
+    .drawer-toggle{ position:fixed; top:15px; left:15px; font-size:24px; background:var(--blue); color:#fff; border:none; border-radius:8px; padding:6px 10px; z-index:10000; box-shadow:0 8px 18px rgba(0,0,0,.18); display:none; }
+    .drawer-overlay{ position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; z-index:9998; }
+    .drawer{ position:fixed; top:0; left:0; width:260px; height:100%; background:#fff; box-shadow:2px 0 16px rgba(0,0,0,.2); transform:translateX(-100%); transition:transform .3s ease; z-index:9999; display:flex; flex-direction:column; }
+    .drawer.show{ transform:translateX(0); }
+    .drawer-header{ display:flex; justify-content:space-between; align-items:center; padding:14px; background:var(--blue); color:#fff; }
+    .drawer-close{ background:none; color:#fff; font-size:20px; }
+    .drawer-content{ padding:14px; flex:1; }
+    .logout-btn{ background:var(--red); color:#fff; padding:10px 14px; border-radius:6px; box-shadow:0 8px 18px rgba(220,53,69,.2); }
+
+    .news-card{ margin-bottom:20px; border:1px solid #eee; border-radius:12px; overflow:hidden; background:#fff; }
+    .news-card img{ width:100%; height:220px; object-fit:cover; }
+    .news-card .content{ padding:12px; }
+    .news-actions{ display:flex; gap:10px; padding:10px 12px 16px; }
+    .news-actions button.like-btn{ background:#ff4d4d; color:#fff; }
+    .news-actions button.comment-toggle{ background:#0288d1; color:#fff; }
+    .comment-box{ display:none; padding:0 12px 12px; }
+    .comment-box input{ width:75%; display:inline-block; }
+    .comment-box button{ width:auto; display:inline-block; padding:10px 14px; margin-left:6px; }
+    .comment{ background:#f7f9fb; padding:10px; border-radius:8px; margin:8px 0; }
+    .comment .meta{ font-size:12px; color:#666; margin-bottom:6px; }
+    .no-comments{ color:#777; font-size:14px; padding:6px 0; }
+
+    .poll-card{ position:relative; margin:15px 0; padding:12px; background:#f7f9fb; border-radius:12px; }
+    .poll-badge{ position:absolute; top:8px; right:8px; background:#007bff; color:#fff; font-size:11px; padding:3px 8px; border-radius:10px; font-weight:500; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+    .poll-option{ margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+    .progress-outer{ background:#eee; height:8px; border-radius:4px; overflow:hidden; }
+    .progress-inner{ height:8px; background:#007bff; width:0%; transition:width .3s; }
+    .pct{ font-size:12px; color:#555; }
+
+    .create-poll-btn{ background:var(--green); color:#fff; font-size:16px; border-radius:24px; padding:10px 20px; width:auto; box-shadow:0 8px 18px rgba(40,167,69,.22); }
+    .close-poll-btn{ background:var(--red); color:#fff; font-size:16px; border-radius:24px; padding:10px 20px; width:auto; margin-left:8px; box-shadow:0 8px 18px rgba(220,53,69,.22); }
+
+    .poll-modal-overlay{ display:none; position:fixed; inset:0; background:rgba(0,0,0,.5); backdrop-filter:blur(4px); z-index:99999; justify-content:flex-end; align-items:flex-end; }
+    .poll-modal{ background:#fff; width:100%; max-width:520px; margin:0 auto; border-top-left-radius:20px; border-top-right-radius:20px; box-shadow:0 -6px 24px rgba(0,0,0,.25); transform:translateY(100%); transition:transform .35s ease-out; padding:18px; }
+    .poll-modal.show{ transform:translateY(0); }
+    .poll-modal .modal-header{ display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+    .poll-modal .close-btn{ background:none; border:none; font-size:20px; cursor:pointer; }
+    .poll-modal input{ width:100%; padding:12px; margin:8px 0; border:1px solid #ddd; border-radius:10px; font-size:14px; }
+    .poll-modal .post-btn{ background:var(--green); color:#fff; font-size:16px; padding:12px; width:100%; border:none; border-radius:12px; margin-top:8px; cursor:pointer; box-shadow:0 8px 18px rgba(40,167,69,.22); }
+  </style>
+</head>
+<body>
+
+  <button id="drawerToggle" class="drawer-toggle">☰</button>
+  <div id="drawerOverlay" class="drawer-overlay"></div>
+  <div id="drawer" class="drawer">
+    <div class="drawer-header">
+      <h3>Menu</h3>
+      <button id="drawerCloseBtn" class="drawer-close">✖</button>
+    </div>
+    <div class="drawer-content">
+      <p>Logged in as: <span id="drawerUserEmail">Guest</span></p>
+      <button id="logoutBtn" class="logout-btn">🚪 Log Out</button>
+    </div>
+  </div>
+
+  <div id="loginContainer">
+    <h1>Login</h1>
+    <input type="email" id="email" placeholder="Email">
+    <input type="password" id="password" placeholder="Password">
+    <button id="loginBtn">Login</button>
+    <button id="showSignupBtn" class="secondary">Sign Up</button>
+    <p id="errorMessage" style="color:red;"></p>
+  </div>
+
+  <div id="signupContainer" style="display:none;">
+    <h1>Sign Up</h1>
+    <input type="email" id="signupEmail" placeholder="Email">
+    <input type="password" id="signupPassword" placeholder="Password">
+    <button id="signupBtn">Create Account</button>
+    <button id="showLoginBtn" class="secondary">Back to Login</button>
+    <p id="signupErrorMessage" style="color:red;"></p>
+  </div>
+
+  <div id="newsSection" style="display:none;">
+    <div class="topbar">
+      <h1 style="margin:12px 0;">Latest News</h1>
+    </div>
+    <div style="display:flex; gap:10px; justify-content:center; margin-bottom:10px;">
+      <select id="languageSelect" style="max-width:240px;">
+        <option value="enews">English</option>
+        <option value="bnews">Bengali</option>
+        <option value="hnews">Hindi</option>
+      </select>
+      <button id="openPollingBtn" style="width:auto;">🗳 Polling</button>
+    </div>
+    <div id="newsContainer">Loading...</div>
+  </div>
+
+  <div id="pollingSection" style="display:none;">
+    <h1>Polling</h1>
+    <div style="text-align:center; margin-bottom:10px;">
+      <button id="createPollBtn" class="create-poll-btn">➕ Create Poll</button>
+      <button id="closePollBtn" class="close-poll-btn">✖ Close</button>
+    </div>
+    <div id="pollContainer">Loading polls...</div>
+    <div style="text-align:center; margin-top:10px;">
+      <button id="closePollingBtn" class="secondary" style="background:#6c757d;color:#fff;">Back</button>
+    </div>
+  </div>
+
+  <div id="createPollModal" class="poll-modal-overlay">
+    <div class="poll-modal">
+      <div class="modal-header">
+        <h3>Create a New Poll</h3>
+        <button id="cpCloseBtn" class="close-btn">✖</button>
+      </div>
+      <input type="text" id="pollQuestion" placeholder="Enter poll question">
+      <input type="text" id="pollOption1" placeholder="Option 1">
+      <input type="text" id="pollOption2" placeholder="Option 2">
+      <input type="text" id="pollOption3" placeholder="Option 3">
+      <button id="cpPostBtn" class="post-btn">Post</button>
+    </div>
+  </div>
+
+  <script>
+  // Firebase Init
+  var firebaseConfig = {
+    apiKey: "AIzaSyDq9MMFoSm_XLdZHkNyjinC-LeWSWfh1cs",
+    authDomain: "ainews-868b0.firebaseapp.com",
+    projectId: "ainews-868b0",
+    storageBucket: "ainews-868b0.appspot.com",
+    messagingSenderId: "492538168191",
+    appId: "1:492538168191:web:8f86fae033e40eea3f904a",
+    measurementId: "G-MNNV1R97NE"
+  };
+  firebase.initializeApp(firebaseConfig);
+  var auth = firebase.auth();
+  var db = firebase.firestore();
+
+  // Elements
+  var loginContainer = document.getElementById('loginContainer');
+  var signupContainer = document.getElementById('signupContainer');
+  var newsSection = document.getElementById('newsSection');
+  var pollingSection = document.getElementById('pollingSection');
+  var languageSelect = document.getElementById('languageSelect');
+  var newsContainer = document.getElementById('newsContainer');
+  var drawerToggle = document.getElementById('drawerToggle');
+  var drawer = document.getElementById('drawer');
+  var drawerOverlay = document.getElementById('drawerOverlay');
+  var drawerCloseBtn = document.getElementById('drawerCloseBtn');
+  var logoutBtn = document.getElementById('logoutBtn');
+  var drawerUserEmail = document.getElementById('drawerUserEmail');
+  var currentUser = null;
+  var liveListeners = [];
+
+  // Auth state
+  auth.onAuthStateChanged(function(user){
+    currentUser = user;
+    if (user){
+      loginContainer.style.display = "none";
+      signupContainer.style.display = "none";
+      newsSection.style.display = "block";
+      drawerToggle.style.display = "block";
+      drawerUserEmail.textContent = user.email || "User";
+      var savedLang = localStorage.getItem('preferredLanguage') || 'enews';
+      languageSelect.value = savedLang;
+      loadNews(savedLang);
+    } else {
+      loginContainer.style.display = "block";
+      signupContainer.style.display = "none";
+      newsSection.style.display = "none";
+      pollingSection.style.display = "none";
+      drawerToggle.style.display = "none";
+      drawerUserEmail.textContent = "Guest";
+      removeLiveListeners();
+    }
+  });
+
+  // Drawer
+  function openDrawer(){ drawer.classList.add('show'); drawerOverlay.style.display='block'; }
+  function closeDrawer(){ drawer.classList.remove('show'); drawerOverlay.style.display='none'; }
+  drawerToggle.addEventListener('click', openDrawer);
+  drawerCloseBtn.addEventListener('click', closeDrawer);
+  drawerOverlay.addEventListener('click', closeDrawer);
+  logoutBtn.addEventListener('click', function(){
+    auth.signOut().then(function(){ alert('You have been logged out.'); closeDrawer(); })
+      .catch(function(e){ alert('Error logging out: ' + e.message); });
+  });
+
+  // Email/Password Auth
+  document.getElementById('loginBtn').addEventListener('click', function(){
+    var email = (document.getElementById('email').value || '').trim();
+    var password = (document.getElementById('password').value || '').trim();
+    if(!email || !password){ alert('Please enter email and password'); return; }
+    auth.signInWithEmailAndPassword(email, password).catch(function(err){ alert(err.message); });
+  });
+  document.getElementById('signupBtn').addEventListener('click', function(){
+    var email = (document.getElementById('signupEmail').value || '').trim();
+    var password = (document.getElementById('signupPassword').value || '').trim();
+    if(!email || !password){ alert('Please fill in all signup fields'); return; }
+    auth.createUserWithEmailAndPassword(email, password)
+      .then(function(){ alert('Account created. You can now log in.'); showLogin(); })
+      .catch(function(err){ alert(err.message); });
+  });
+  document.getElementById('showSignupBtn').addEventListener('click', showSignUp);
+  document.getElementById('showLoginBtn').addEventListener('click', showLogin);
+  function showSignUp(){ loginContainer.style.display='none'; signupContainer.style.display='block'; }
+  function showLogin(){ loginContainer.style.display='block'; signupContainer.style.display='none'; }
+
+  // Language
+  languageSelect.addEventListener('change', function(e){
+    var selected = e.target.value;
+    localStorage.setItem('preferredLanguage', selected);
+    loadNews(selected);
+  });
+  function removeLiveListeners(){ if (liveListeners.length){ liveListeners.forEach(function(u){ try{u();}catch(e){} }); liveListeners=[]; }}
+
+  // News
+  async function loadNews(collection){
+    removeLiveListeners();
+    newsContainer.innerHTML = "Loading...";
+    try{
+      var snap = await db.collection(collection)
+        .orderBy('createdAt', 'desc')   // ✅ newest first
+        .get();
+      newsContainer.innerHTML = "";
+      if (snap.empty){ newsContainer.innerHTML = "<p>No news available in this language.</p>"; return; }
+      snap.forEach(function(doc){
+        var data = doc.data(), id = doc.id;
+        var likes = data.likes || 0, likedBy = data.likedBy || [];
+        var hasLiked = currentUser && likedBy.indexOf(currentUser.uid) > -1;
+        var card = document.createElement('div');
+        card.className = 'news-card';
+        card.innerHTML = ''
+          + '<img src="'+(data.image||'')+'" alt="">'
+          + '<div class="content"><p>'+(data.text||'')+'</p></div>'
+          + '<div class="news-actions">'
+          + '  <button class="like-btn" id="likebtn-'+id+'">❤️ Like (<span id="likes-'+id+'">'+likes+'</span>)</button>'
+          + '  <button class="comment-toggle" id="commentbtn-'+id+'">💬 Comment</button>'
+          + '</div>'
+          + '<div class="comment-box" id="comment-box-'+id+'">'
+          + '  <div id="comments-list-'+id+'" class="comments-list"></div>'
+          + '  <input type="text" id="comment-input-'+id+'" placeholder="Write a comment...">'
+          + '  <button id="postbtn-'+id+'">Post</button>'
+          + '</div>';
+        newsContainer.appendChild(card);
+
+        var likeBtn = document.getElementById('likebtn-'+id);
+        var commentBtn = document.getElementById('commentbtn-'+id);
+        var postBtn = document.getElementById('postbtn-'+id);
+        if (hasLiked) likeBtn.disabled = true;
+        likeBtn.addEventListener('click', function(){ likeNews(collection, id); });
+        commentBtn.addEventListener('click', function(){ toggleCommentBox(collection, id); });
+        postBtn.addEventListener('click', function(){ postComment(collection, id); });
+
+        var unsub = doc.ref.onSnapshot(function(docSnap){
+          var d = docSnap.data() || {};
+          var updatedLikes = d.likes || 0;
+          var updatedLikedBy = d.likedBy || [];
+          var likesSpan = document.getElementById('likes-'+id);
+          var likeBtnEl = document.getElementById('likebtn-'+id);
+          if (likesSpan) likesSpan.textContent = updatedLikes;
+          if (likeBtnEl) likeBtnEl.disabled = currentUser ? updatedLikedBy.indexOf(currentUser.uid) > -1 : false;
+          var commentBox = document.getElementById('comment-box-'+id);
+          if (commentBox && commentBox.style.display === "block"){ renderCommentsList(id, d.comments || []); }
+        });
+        liveListeners.push(unsub);
+      });
+    }catch(e){ newsContainer.innerHTML = "Error loading news: " + e.message; }
+  }
+  function renderCommentsList(id, commentsArr){
+    var list = document.getElementById('comments-list-'+id); if (!list) return;
+    var comments = (commentsArr || []).slice().sort(function(a,b){ return new Date(b.time)-new Date(a.time); });
+    if (!comments.length){ list.innerHTML = '<div class="no-comments">No comments yet.</div>'; return; }
+    list.innerHTML = comments.map(function(c){
+      return '<div class="comment"><div class="meta"><strong>'+(c.user||'User')+'</strong> • '+(c.time||'')+'</div><div>'+(c.text||'')+'</div></div>';
+    }).join('');
+  }
+  async function toggleCommentBox(collection, id){
+    var box = document.getElementById('comment-box-'+id);
+    var isHidden = box.style.display === "none" || box.style.display === "";
+    box.style.display = isHidden ? "block" : "none";
+    if (isHidden){
+      try{ var d = await db.collection(collection).doc(id).get(); if (!d.exists) return; renderCommentsList(id, (d.data()||{}).comments || []);}catch(e){}
+    }
+  }
+  async function postComment(collection, id){
+    if (!currentUser){ alert("Please log in to comment."); return; }
+    var input = document.getElementById('comment-input-'+id);
+    var text = (input.value || "").trim(); if (!text){ alert("Comment cannot be empty."); return; }
+    try{
+      var ref = db.collection(collection).doc(id);
+      var comment = { user: currentUser.displayName || (currentUser.email ? currentUser.email.split('@')[0] : 'User'), text:text, time:new Date().toLocaleString() };
+      await ref.update({ comments: firebase.firestore.FieldValue.arrayUnion(comment) });
+      input.value = ""; var doc2 = await ref.get(); renderCommentsList(id, (doc2.data()||{}).comments || []);
+    }catch(e){ alert("Failed to post comment: " + e.message); }
+  }
+  async function likeNews(collection, id){
+    if (!currentUser){ alert("Please log in to like."); return; }
+    try{
+      var ref = db.collection(collection).doc(id);
+      await db.runTransaction(async function(t){
+        var snap = await t.get(ref); if (!snap.exists) throw new Error("Post not found");
+        var d = snap.data(); var likedBy = d.likedBy || [];
+        if (likedBy.indexOf(currentUser.uid) > -1) return;
+        var newLikes = (d.likes || 0) + 1; likedBy.push(currentUser.uid);
+        t.update(ref, { likes:newLikes, likedBy:likedBy });
+      });
+    }catch(e){ alert("Failed to like: " + e.message); }
+  }
+
+  // Polling
+  document.getElementById('openPollingBtn').addEventListener('click', function(){
+    newsSection.style.display = "none";
+    pollingSection.style.display = "block";
+    loadPolls();
+  });
+  document.getElementById('closePollingBtn').addEventListener('click', function(){
+    pollingSection.style.display = "none";
+    newsSection.style.display = "block";
+  });
+
+  async function loadPolls(){
+    var container = document.getElementById('pollContainer');
+    container.innerHTML = "Loading polls...";
+    try{
+      var snap = await db.collection("polls").orderBy("createdAt","desc").get();
+      container.innerHTML = "";
+      if (snap.empty){ container.innerHTML = "<p>No polls available.</p>"; return; }
+      snap.forEach(function(doc){
+        var poll = doc.data();
+        var total = (poll.option1Votes||0)+(poll.option2Votes||0)+(poll.option3Votes||0);
+        var pct = function(n){ return total===0?0:Math.round((n/total)*100); };
+        var div = document.createElement('div');
+        div.className = 'poll-card';
+        var badge = (poll.createdBy && currentUser && poll.createdBy===currentUser.uid) ? '<span class="poll-badge">Created by You</span>' : '';
+        div.innerHTML = ''
+          + '<h3>'+poll.question+'</h3>'+badge
+          + '<div class="poll-option">'
+          + '  <button onclick="vote(\''+doc.id+'\',1)">'+poll.option1+'</button>'
+          + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+doc.id+'-1" style="width:'+pct(poll.option1Votes||0)+'%"></div></div>'
+          + '  <span class="pct" id="pct-'+doc.id+'-1">'+pct(poll.option1Votes||0)+'%</span>'
+          + '</div>'
+          + '<div class="poll-option">'
+          + '  <button onclick="vote(\''+doc.id+'\',2)">'+poll.option2+'</button>'
+          + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+doc.id+'-2" style="width:'+pct(poll.option2Votes||0)+'%"></div></div>'
+          + '  <span class="pct" id="pct-'+doc.id+'-2">'+pct(poll.option2Votes||0)+'%</span>'
+          + '</div>'
+          + '<div class="poll-option">'
+          + '  <button onclick="vote(\''+doc.id+'\',3)">'+poll.option3+'</button>'
+          + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+doc.id+'-3" style="width:'+pct(poll.option3Votes||0)+'%"></div></div>'
+          + '  <span class="pct" id="pct-'+doc.id+'-3">'+pct(poll.option3Votes||0)+'%</span>'
+          + '</div>';
+        container.appendChild(div);
+
+        doc.ref.onSnapshot(function(snap2){
+          var d = snap2.data() || {};
+          var t = (d.option1Votes||0)+(d.option2Votes||0)+(d.option3Votes||0);
+          var p = function(k){ return t===0?0:Math.round(((d['option'+k+'Votes']||0)/t)*100); };
+          for (var k=1;k<=3;k++){
+            var bar = document.getElementById('bar-'+doc.id+'-'+k);
+            var pctEl = document.getElementById('pct-'+doc.id+'-'+k);
+            if (bar) bar.style.width = p(k) + "%";
+            if (pctEl) pctEl.textContent = p(k) + "%";
+          }
+        });
+      });
+    }catch(e){ container.innerHTML = "Error loading polls: " + e.message; }
+  }
+
+  window.vote = async function(pollId, option){
+    if (!currentUser){ alert("Please login to vote"); return; }
+    var pollRef = db.collection("polls").doc(pollId);
+    try{
+      await db.runTransaction(async function(t){
+        var snap = await t.get(pollRef); if (!snap.exists) return;
+        var data = snap.data(); var voters = data.voters || [];
+        if (voters.indexOf(currentUser.uid) > -1){ alert("You already voted"); return; }
+        var update = { voters: firebase.firestore.FieldValue.arrayUnion(currentUser.uid) };
+        update['option'+option+'Votes'] = (data['option'+option+'Votes']||0)+1;
+        t.update(pollRef, update);
+      });
+    }catch(e){ alert("Voting failed: " + e.message); }
+  };
+
+  // Create Poll Modal
+  var cpOverlay = document.getElementById('createPollModal');
+  var cpModal = cpOverlay.querySelector('.poll-modal');
+  var createPollBtn = document.getElementById('createPollBtn');
+  var closePollBtn = document.getElementById('closePollBtn');
+  var cpCloseBtn = document.getElementById('cpCloseBtn');
+  var cpPostBtn = document.getElementById('cpPostBtn');
+
+  function cpOpen(){ cpOverlay.style.display='flex'; requestAnimationFrame(function(){ cpModal.classList.add('show'); }); }
+  function cpClose(){ cpModal.classList.remove('show'); setTimeout(function(){ cpOverlay.style.display='none'; }, 350); }
+
+  createPollBtn.addEventListener('click', function(){ if (!currentUser){ alert('Please login to create a poll.'); return; } cpOpen(); });
+  cpCloseBtn.addEventListener('click', cpClose);
+  // Robust close button: close modal if open, else close polling section
+  closePollBtn.addEventListener('click', function(){
+    if (cpOverlay && (cpOverlay.style.display === 'flex' || (cpModal && cpModal.classList.contains('show')))) {
+      cpClose();
+    } else {
+      pollingSection.style.display = 'none';
+      newsSection.style.display = 'block';
+    }
+  });
+  cpOverlay.addEventListener('click', function(e){ if(e.target===cpOverlay) cpClose(); });
+
+  cpPostBtn.addEventListener('click', async function(){
+    var q = (document.getElementById('pollQuestion').value || '').trim();
+    var o1 = (document.getElementById('pollOption1').value || '').trim();
+    var o2 = (document.getElementById('pollOption2').value || '').trim();
+    var o3 = (document.getElementById('pollOption3').value || '').trim();
+    if(!q || !o1 || !o2 || !o3){ alert('Please fill in all fields.'); return; }
+    try{
+      var ref = await db.collection('polls').add({
+        question:q, option1:o1, option2:o2, option3:o3,
+        option1Votes:0, option2Votes:0, option3Votes:0,
+        voters:[], createdBy: currentUser.uid,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      cpPrependPoll(ref.id, {question:q, option1:o1, option2:o2, option3:o3});
+      document.getElementById('pollQuestion').value='';
+      document.getElementById('pollOption1').value='';
+      document.getElementById('pollOption2').value='';
+      document.getElementById('pollOption3').value='';
+      cpClose();
+    }catch(e){ alert('Failed to create poll: ' + e.message); }
+  });
+
+  window.cpPrependPoll = function(id, poll){
+    var container = document.getElementById('pollContainer'); if(!container) return;
+    var div = document.createElement('div'); div.className = 'poll-card';
+    div.innerHTML = ''
+      + '<h3>'+poll.question+'</h3>'
+      + '<span class="poll-badge">Created by You</span>'
+      + '<div class="poll-option">'
+      + '  <button onclick="vote(\''+id+'\',1)">'+poll.option1+'</button>'
+      + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+id+'-1" style="width:0%"></div></div>'
+      + '  <span class="pct" id="pct-'+id+'-1">0%</span>'
+      + '</div>'
+      + '<div class="poll-option">'
+      + '  <button onclick="vote(\''+id+'\',2)">'+poll.option2+'</button>'
+      + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+id+'-2" style="width:0%"></div></div>'
+      + '  <span class="pct" id="pct-'+id+'-2">0%</span>'
+      + '</div>'
+      + '<div class="poll-option">'
+      + '  <button onclick="vote(\''+id+'\',3)">'+poll.option3+'</button>'
+      + '  <div class="progress-outer"><div class="progress-inner" id="bar-'+id+'-3" style="width:0%"></div></div>'
+      + '  <span class="pct" id="pct-'+id+'-3">0%</span>'
+      + '</div>';
+    container.insertBefore(div, container.firstChild);
+  };
+  </script>
+</body>
+</html>
